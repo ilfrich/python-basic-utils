@@ -1,8 +1,9 @@
 import json as sysjson
-from pbu.json_document import JsonDocument
+from datetime import datetime
+
 from pbu.date_time import DATETIME_FORMAT
 from pbu.default_options import default_options
-from datetime import datetime
+from pbu.json_document import JsonDocument
 
 
 class BasicTestParent(JsonDocument):
@@ -14,12 +15,6 @@ class BasicTestParent(JsonDocument):
         self.list_attr = []
         self.dict_attr = {}
         self.none_attr = None
-
-    @staticmethod
-    def from_json(json: dict):
-        tp = BasicTestParent()
-        tp.extract_system_fields(json)
-        return tp
 
     def get_attribute_mapping(self) -> dict:
         return {
@@ -48,12 +43,6 @@ class ComplexTestParent(BasicTestParent):
         super().__init__()
         self.dt_attr = datetime.now()
         self.obj_attr = None
-
-    @staticmethod
-    def from_json(json: dict):
-        tp = ComplexTestParent()
-        tp.extract_system_fields(json)
-        return tp
 
     def get_custom_mapping(self):
         return {"dt_attr": DATETIME_FORMAT, "obj_attr": BasicTestParent}
@@ -136,3 +125,56 @@ def test_datetime_in_dict():
     assert clone.dict_attr["test"] == test_dt
     assert clone.list_attr[0] == test_dt
     assert clone.list_attr[1] == test_dt
+
+
+BASIC_CUSTOM_MAPPING = {"str_attr": "newStrKey", "num_attr": "newNumKey"}
+
+
+def test_custom_attributes_to_json():
+    # test custom overwrites for the attributes
+    tp = BasicTestParent()
+    result = tp.to_json(custom_mapping=BASIC_CUSTOM_MAPPING)
+    # check that the original keys are not expored
+    assert "str" not in result
+    assert "num" not in result
+    # check that the serialisation has set the correct keys
+    assert result["newStrKey"] == tp.str_attr
+    assert result["newNumKey"] == tp.num_attr
+
+
+def test_custom_attributes_from_json():
+    # test custom overwrites for the attributes
+    tp = BasicTestParent()
+    # modify from original values, so we can check that they have been parsed
+    tp.str_attr = "new string value"
+    tp.num_attr = "new num value"
+    json = tp.to_json(custom_mapping=BASIC_CUSTOM_MAPPING)
+
+    # parse the json again using the same mapping
+    parsed = BasicTestParent.from_json(json, custom_mapping=BASIC_CUSTOM_MAPPING)
+    # tese that the changed values were correctly parsed
+    assert tp.num_attr == parsed.num_attr
+    assert tp.str_attr == parsed.str_attr
+
+
+def test_to_json_whitelist():
+    tp = BasicTestParent()
+    json = tp.to_json(only_keys=["str_attr"])
+
+    # only one key was exported
+    assert len(json.keys()) == 1
+    assert "str" in json
+    assert json["str"] == tp.str_attr
+
+
+def test_to_json_blacklist():
+    tp = BasicTestParent()
+    json = tp.to_json(hide_keys=["str_attr"])
+
+    # ensure the str attr didn't get exported
+    assert "str" not in json
+
+    # check one of the others to see that they got serialised correctly
+    assert len(json.keys()) >= 4
+    assert "num" in json
+    assert json["num"] == tp.num_attr

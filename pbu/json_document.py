@@ -1,7 +1,9 @@
 import warnings
-from abc import ABC, abstractmethod
+from abc import ABC
 from datetime import date, datetime, time
 from typing import Dict, List, Optional
+
+from pbu.default_options import default_options
 
 
 def _handle_value_to_string(value, custom_mapping=None):
@@ -71,7 +73,7 @@ class JsonDocument(ABC):
         """
         # check if the get_attribute_mapping method is overridden
         attr_mapping = self._get_attribute_mapping()
-        dt_mapping = self._get_custom_mapping()
+        obj_mapping = self._get_custom_mapping()
         if attr_mapping is None:
             return
 
@@ -79,15 +81,34 @@ class JsonDocument(ABC):
         for key in attr_mapping:
             if attr_mapping[key] in json:
                 json_val = json[attr_mapping[key]]
-                self.__setattr__(key, _parse_json_value(json_val, dt_mapping.get(key, None)))
+                self.__setattr__(key, _parse_json_value(json_val, obj_mapping.get(key, None)))
 
-    def to_json(self) -> dict:
+    def to_json(
+        self,
+        custom_mapping: Optional[Dict[str, str]] = None,
+        only_keys: List[str] = None,
+        hide_keys: List[str] = None,
+    ) -> dict:
         """
-        Returns a serializable representation of this document as dictionary or JSON object.
+        Returns a serializable representation of this document as dictionary or JSON object. For the white-/black-
+        listing keys, they only get compared on the root level of the document, so it is not possible to specify keys
+        on a deeper nesting level.
+        :param custom_mapping: provides some overwrites for the classes to_json() to some other keys. The key is the
+            attribute of the json object, and the value is the resulting key in the dict result.
+        :param only_keys: white-listing to return only keys contained in this list, if provided.
+        :param hide_keys: black-listing these keys in the returned dictionary, if provided.
         :return: a dictionary or JSON object providing the data contained within this document
         """
         result = {}
+        # determine attribute mapping, taking into account the custom mapping and white-/black-list of keys.
         attr_mapping = self._get_attribute_mapping()
+        if custom_mapping is not None:
+            attr_mapping = default_options(attr_mapping, custom_mapping)  # overwrite with custom mapping values
+        if only_keys is not None:
+            attr_mapping = {k: v for k, v in attr_mapping.items() if k in only_keys}
+        if hide_keys is not None:
+            attr_mapping = {k: v for k, v in attr_mapping.items() if k not in hide_keys}
+
         custom_mapping = self._get_custom_mapping()
         if attr_mapping is not None:
             for key in attr_mapping:
@@ -99,14 +120,24 @@ class JsonDocument(ABC):
         return result
 
     @classmethod
-    def from_json(cls, json: dict):
+    def from_json(cls, json: dict, custom_mapping: Optional[Dict[str, str]] = None):
         """
         Receives a dictionary or JSON object and returns an instance of this JsonDocument subclass.
         :param json: a dictionary or JSON object instance
+        :param custom_mapping: optional overwrite of attributes to custom
         :return: an instance of a subclass of JsonDocument
         """
         obj = cls()
+        # perform the regular extraction of the provided dict
         obj.extract_system_fields(json)
+        obj_mapping = obj._get_custom_mapping()
+        if custom_mapping is not None:
+            # run the extraction of custom attributes
+            for attr, json_key in custom_mapping.items():
+                if json_key not in json:
+                    continue  # key does not exist
+                obj.__setattr__(attr, _parse_json_value(json[json_key], obj_mapping.get(attr, None)))
+
         return obj
 
     def get_attribute_mapping(self) -> dict:
@@ -182,22 +213,36 @@ class JsonDocument(ABC):
                 warnings.warn(f"Trying to update attribute '{attr}' but either the item or the update does not have it")
 
 
-def list_to_json(item_list: List[JsonDocument]):
+def list_to_json(
+    item_list: List[JsonDocument],
+    custom_mapping: Optional[Dict[str, str]] = None,
+    only_keys: List[str] = None,
+    hide_keys: List[str] = None,
+
+):
     """
     Helper class serialising a list of JsonDocument into a list of dictionaries that can easily be serialised.
     :param item_list: a list of JsonDocument instances
+    :param custom_mapping: provides some overwrites for the classes to_json() to some other keys. The key is the
+        attribute of the json object, and the value is the resulting key in the dict result.
+    :param only_keys: white-listing to return only keys contained in this list, if provided.
+    :param hide_keys: black-listing these keys in the returned dictionary, if provided.
     :return: a list of dictionaries.
     """
-    return list(map(lambda item: item.to_json(), item_list))
+    return list(map(lambda item: item.to_json(custom_mapping, only_keys, hide_keys), item_list))
 
 
-def list_from_json(json_list: List[dict], deserialize_class: JsonDocument):
+def list_from_json(
+    json_list: List[dict], deserialize_class: JsonDocument, custom_mapping: Optional[Dict[str, str]] = None,
+):
     """
     Helper class deserialising a list of dictionaries into a list of JsonDocument instances.
     :param json_list: a list of dictionaries
     :param deserialize_class: the class to use for deserialisation
+    :param custom_mapping: provides some overwrites for parsing values from the provided list of dictionaries. The key
+        is the attribute of the json object, and the value is the key in the dictionary to parse.
     :return: a list of JsonDocument instances
     """
     if not issubclass(deserialize_class, JsonDocument):
         raise ValueError("Provided `deserialize_class` is not a subclass of JsonDocument")
-    return list(map(lambda json: deserialize_class.from_json(json), json_list))
+    return list(map(lambda json: deserialize_class.from_json(json, custom_mapping), json_list))

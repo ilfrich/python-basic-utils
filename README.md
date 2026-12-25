@@ -438,22 +438,23 @@ result = os.path.exists(cfg.get_data_directory())
 
 **Methods**
 
-- `to_json()` - call this to return a dict representation of the instance. This will serialise the `id` and
-  `data_model_version` attributes and any attributes provided in the `get_attribute_mapping()` method.
+- `to_json(custom_mapping, only_keys, hide_keys)` - call this to return a dict representation of the instance. This will
+    serialise all attributes provided in the `get_attribute_mapping()` method. Optionally, you can also provide a custom
+    mapping, in case you want different ways of serialising the same object type in different contexts (e.g. database vs
+    API). Similarly, the `only_keys` and `hide_keys` are the white-/black-list for which object attributes are
+    serialised.
 - `get_attribute_mapping()` - provides a dict mapping between class attributes and JSON keys that will be used in the
   `dict` representation.
-- `extract_system_fields(json: dict)` - this will deserialise a `dict` and map the `_id` field to the `id` attribute,
-  `dataModelVersion` field to `data_model_version` attribute and any field defined in the `get_attribute_mapping()`
-  method.
 - `apply_updates(update, attributes = [])` - overwrites attributes of the current instance with the `update`. The list
   of attributes has to be specified and is empty by default. The `update` must be of the same type as the current
   instance. If an `attribute` is listed that does not exist, a warning will be issued.
 
 **Static Methods**
 
-- `.from_json(json)` - this method has to be implemented by any sub-class and is responsible for
-  deserialising a JSON document into an instance of your sub-class. The instance method `extract_system_fields(json)`
-  can be used to map most simple attributes - i.e. any attributes provided in the `get_attribute_mapping()` method.
+- `.from_json(json, custom_mapping)` - this method has to be implemented by any sub-class and is responsible for
+    deserialising a JSON document into an instance of your sub-class. The instance method `extract_system_fields(json)`
+    can be used to map most simple attributes - i.e. any attributes provided in the `get_attribute_mapping()` method.
+    For a description of the `custom_mapping`, refer to the description in the `to_json(..)` documentation.
 
 ## `DebugObject`
 
